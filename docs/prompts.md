@@ -114,3 +114,30 @@ demonstrate GameOfLife, ElementaryCA and Schelling with their metric plots and
 save one GIF. Add a short markdown explanation before every code cell and
 written conclusions at the end. The notebook must run top to bottom with a
 fresh kernel and no internet access.
+Stage 8: organic smoothing (metaballs / marching squares)
+Add `cellsim.viz.organic` with two public functions:
+
+- `metaball_field(state, sigma=1.0, value=None, boundary="wrap")`: build a
+  2D scalar field by convolving the selected cells with a Gaussian kernel and
+  normalise it so one isolated cell peaks at 1.0.
+- `plot_organic(sim, ax=None, sigma=1.0, level=0.7, value=None, color=None,
+  boundary="wrap")`: draw the field with filled marching-squares contours and
+  a thin outline, so touching cells merge into smooth organic shapes instead
+  of a pixel grid.
+
+Validate all arguments, write full docstrings with examples, export both
+functions from `cellsim.viz` and the top-level package, add tests in
+tests/test_viz.py and a short README section. Add a runnable
+`examples/organic_demo.py` that writes a pixel-versus-organic comparison, a
+sigma/level parameter study and a short GIF. Do not change the existing
+models or plots.
+Stage 8 follow-up: windowed demo and colour gradients
+Make `examples/organic_demo.py` show its figures in separate windows (like
+`examples/lifegame_demo.py`) in addition to saving them, and add colour
+variations: a gradient where the colour is decided by each cell's appearance
+order or age. Extend `plot_organic` with `age`, `cmap`, `vmin`, `vmax` and
+`colorbar` parameters, keeping the existing solid fill as the default. Track
+birth times for Game of Life and infection times for SIR in the demo, show
+them with several colormaps and animate a solid-versus-age comparison. Add a
+`--no-show` option for headless runs and update the README and tests. Do not
+change the models or the existing plotting functions.

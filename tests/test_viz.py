@@ -21,8 +21,10 @@ from cellsim import (  # noqa: E402
     Simulation,
     animate,
     history_to_frame,
+    metaball_field,
     plot_elementary,
     plot_history,
+    plot_organic,
     plot_state,
     save_gif,
 )
@@ -375,6 +377,276 @@ class TestSaveGif:
 
 
 # ----------------------------------------------------------------------
+# metaball_field and plot_organic
+# ----------------------------------------------------------------------
+class TestMetaballField:
+    def test_single_cell_peaks_at_one(self):
+        grid = np.zeros((9, 9), dtype=int)
+        grid[4, 4] = 1
+        field = metaball_field(grid)
+        assert field.shape == (9, 9)
+        assert field[4, 4] == pytest.approx(1.0)
+        assert field[0, 0] < 0.01
+
+    def test_touching_cells_add_up(self):
+        single = np.zeros((9, 9), dtype=int)
+        single[4, 4] = 1
+        pair = single.copy()
+        pair[4, 5] = 1
+        assert metaball_field(pair)[4, 4] > metaball_field(single)[4, 4]
+
+    def test_value_selects_one_state(self):
+        grid = np.zeros((9, 9), dtype=int)
+        grid[4, 4] = 2
+        grid[4, 6] = 1
+        only_twos = metaball_field(grid, sigma=0.5, value=2, boundary="constant")
+        assert only_twos[4, 4] == pytest.approx(1.0)
+        assert only_twos[4, 6] < 0.1
+        all_non_zero = metaball_field(grid, sigma=0.5, boundary="constant")
+        assert all_non_zero[4, 6] > 0.5
+
+    def test_accepts_boolean_grids(self):
+        field = metaball_field(np.array([[True, False], [False, False]]))
+        assert field.max() > 0.5
+
+    def test_constant_boundary(self):
+        grid = np.zeros((9, 9), dtype=int)
+        grid[4, 4] = 1
+        wrapped = metaball_field(grid, boundary="wrap")
+        fixed = metaball_field(grid, boundary="constant")
+        assert wrapped[4, 4] == pytest.approx(1.0)
+        assert fixed[4, 4] == pytest.approx(1.0)
+
+    def test_three_dimensional_state_is_rejected(self):
+        with pytest.raises(ValueError, match="2D"):
+            metaball_field(np.zeros((3, 3, 3)))
+
+    def test_non_numeric_state_is_rejected(self):
+        with pytest.raises(TypeError, match="numeric"):
+            metaball_field(np.array([["a", "b"], ["c", "d"]]))
+
+    def test_one_dimensional_state_is_rejected(self):
+        with pytest.raises(ValueError, match="2D"):
+            metaball_field(np.zeros(5))
+
+    def test_ragged_state_is_rejected(self):
+        with pytest.raises((TypeError, ValueError), match="rectangular|numeric"):
+            metaball_field([[0, 1], [1]])
+
+    @pytest.mark.parametrize("bad", [0, -1, "1", None])
+    def test_sigma_validation(self, bad):
+        with pytest.raises((TypeError, ValueError), match="sigma"):
+            metaball_field(np.zeros((3, 3)), sigma=bad)
+
+    def test_boundary_validation(self):
+        with pytest.raises(ValueError, match="boundary"):
+            metaball_field(np.zeros((3, 3)), boundary="torus")
+
+    def test_value_type_error(self):
+        with pytest.raises(TypeError, match="value"):
+            metaball_field(np.zeros((3, 3)), value="1")
+
+    def test_empty_value_sequence(self):
+        with pytest.raises(ValueError, match="value"):
+            metaball_field(np.zeros((3, 3)), value=[])
+
+
+class TestPlotOrganic:
+    def test_draws_filled_contours_and_outline(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ax = plot_organic(sim)
+        assert isinstance(ax, Axes)
+        assert ax.get_title() == "GameOfLife, step 0"
+        assert len(ax.collections) == 2
+
+    def test_touching_cells_merge_into_one_shape(self):
+        grid = np.zeros((10, 10), dtype=int)
+        grid[5, 4:6] = 1
+        ax = plot_organic(GameOfLife((10, 10), initial_state=grid))
+        assert len(ax.collections[0].get_paths()) == 1
+
+    def test_does_not_modify_the_simulation(self):
+        sim = SIRGrid((15, 15), beta=0.3, gamma=0.1, seed=1)
+        before = sim.state
+        plot_organic(sim)
+        np.testing.assert_array_equal(sim.state, before)
+        assert sim.step_count == 0
+
+    def test_uses_the_given_axes(self):
+        fig, ax = plt.subplots()
+        assert plot_organic(GameOfLife((8, 8), seed=0), ax=ax) is ax
+        assert plt.get_fignums() == [fig.number]
+
+    def test_empty_grid_has_no_contours(self):
+        ax = plot_organic(GameOfLife((10, 10), density=0.0))
+        assert isinstance(ax, Axes)
+        assert len(ax.collections) == 0
+
+    def test_custom_colour(self):
+        ax = plot_organic(GameOfLife((8, 8), seed=0), color="#123456")
+        assert to_hex(ax.collections[0].get_facecolor()[0]).upper() == "#123456"
+
+    def test_sir_defaults_to_the_infected_colour(self):
+        sim = SIRGrid((15, 15), beta=0.3, gamma=0.1, initial_infected=0.1, seed=1)
+        ax = plot_organic(sim)
+        colour = to_hex(ax.collections[0].get_facecolor()[0]).upper()
+        assert colour == SIR_COLORS["I"].upper()
+
+    def test_schelling_draws_all_agents(self):
+        assert isinstance(plot_organic(Schelling((15, 15), seed=1)), Axes)
+
+    def test_one_dimensional_model_is_rejected(self):
+        with pytest.raises(ValueError, match="2D"):
+            plot_organic(ElementaryCA(11, steps=3))
+
+    def test_axes_have_no_ticks_and_equal_aspect(self):
+        ax = plot_organic(GameOfLife((8, 8), seed=0))
+        assert len(ax.get_xticks()) == 0 and len(ax.get_yticks()) == 0
+        assert ax.get_aspect() == 1.0
+
+    @pytest.mark.parametrize("bad", [None, "sim", np.zeros((3, 3))])
+    def test_sim_type_error(self, bad):
+        with pytest.raises(TypeError, match="sim"):
+            plot_organic(bad)
+
+    @pytest.mark.parametrize("bad", ["ax", 5, plt.figure])
+    def test_ax_type_error(self, bad):
+        with pytest.raises(TypeError, match="ax"):
+            plot_organic(GameOfLife((5, 5), seed=0), ax=bad)
+
+    @pytest.mark.parametrize("bad", [0, 1, 1.5, -0.1])
+    def test_level_value_error(self, bad):
+        with pytest.raises(ValueError, match="level"):
+            plot_organic(GameOfLife((5, 5), seed=0), level=bad)
+
+    def test_level_type_error(self):
+        with pytest.raises(TypeError, match="level"):
+            plot_organic(GameOfLife((5, 5), seed=0), level="0.5")
+
+    @pytest.mark.parametrize("bad", [5, ["#ffffff"]])
+    def test_color_type_error(self, bad):
+        with pytest.raises(TypeError, match="color"):
+            plot_organic(GameOfLife((5, 5), seed=0), color=bad)
+
+    def test_invalid_color_value(self):
+        with pytest.raises(ValueError, match="color"):
+            plot_organic(GameOfLife((5, 5), seed=0), color="not-a-colour")
+
+    def test_sigma_validation(self):
+        with pytest.raises(ValueError, match="sigma"):
+            plot_organic(GameOfLife((5, 5), seed=0), sigma=0)
+
+    def test_boundary_validation(self):
+        with pytest.raises(ValueError, match="boundary"):
+            plot_organic(GameOfLife((5, 5), seed=0), boundary="fixed")
+
+
+class TestOrganicGradients:
+    def test_density_gradient_adds_a_colorbar(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ax = plot_organic(sim, cmap="viridis")
+        assert len(ax.figure.axes) == 2
+        assert ax.collections[0].get_cmap().name == "viridis"
+
+    def test_age_gradient_adds_a_colorbar(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ages = np.zeros(sim.shape)
+        ages[sim.state == 1] = np.arange(1, 6)
+        ax = plot_organic(sim, age=ages, cmap="turbo")
+        assert len(ax.figure.axes) == 2
+        assert ax.collections[0].get_cmap().name == "turbo"
+
+    def test_age_gradient_without_colorbar(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ages = np.zeros(sim.shape)
+        ages[sim.state == 1] = np.arange(1, 6)
+        ax = plot_organic(sim, age=ages, colorbar=False)
+        assert len(ax.figure.axes) == 1
+
+    def test_age_gradient_produces_multiple_colours(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ages = np.zeros(sim.shape)
+        ages[sim.state == 1] = np.arange(1, 6)
+        ax = plot_organic(sim, age=ages, colorbar=False)
+        assert len(ax.collections[0].get_facecolors()) > 1
+
+    def test_age_gradient_respects_vmin_and_vmax(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ages = np.zeros(sim.shape)
+        ages[sim.state == 1] = np.arange(1, 6)
+        ax = plot_organic(sim, age=ages, vmin=0, vmax=10)
+        assert ax.collections[0].norm.vmin == 0
+        assert ax.collections[0].norm.vmax == 10
+
+    def test_constant_age_is_handled(self):
+        sim = GameOfLife.from_pattern("glider", (12, 12))
+        ax = plot_organic(sim, age=np.ones(sim.shape))
+        assert len(ax.collections) == 2
+        assert len(ax.figure.axes) == 1
+
+    def test_density_gradient_does_not_modify_the_simulation(self):
+        sim = SIRGrid((15, 15), beta=0.3, gamma=0.1, seed=1)
+        before = sim.state
+        plot_organic(sim, cmap="viridis")
+        np.testing.assert_array_equal(sim.state, before)
+        assert sim.step_count == 0
+
+    def test_age_gradient_does_not_modify_the_simulation(self):
+        sim = SIRGrid((15, 15), beta=0.3, gamma=0.1, seed=1)
+        before = sim.state
+        ages = np.ones(sim.shape)
+        plot_organic(sim, age=ages)
+        np.testing.assert_array_equal(sim.state, before)
+        assert sim.step_count == 0
+
+    def test_age_shape_error(self):
+        sim = GameOfLife((6, 6), seed=0)
+        with pytest.raises(ValueError, match="shape"):
+            plot_organic(sim, age=np.zeros((5, 5)))
+
+    def test_age_one_dimensional_error(self):
+        with pytest.raises(ValueError, match="2D"):
+            plot_organic(GameOfLife((6, 6), seed=0), age=np.zeros(6))
+
+    def test_age_negative_error(self):
+        sim = GameOfLife((6, 6), seed=0)
+        with pytest.raises(ValueError, match="non-negative"):
+            plot_organic(sim, age=np.full(sim.shape, -1.0))
+
+    def test_age_non_finite_error(self):
+        sim = GameOfLife((6, 6), seed=0)
+        with pytest.raises(ValueError, match="finite"):
+            plot_organic(sim, age=np.full(sim.shape, np.nan))
+
+    def test_age_type_error(self):
+        sim = GameOfLife((6, 6), seed=0)
+        with pytest.raises(TypeError, match="age"):
+            plot_organic(sim, age=np.full(sim.shape, "x"))
+
+    def test_cmap_name_error(self):
+        with pytest.raises(ValueError, match="cmap"):
+            plot_organic(GameOfLife((6, 6), seed=0), cmap="not-a-cmap")
+
+    def test_cmap_type_error(self):
+        with pytest.raises(TypeError, match="cmap"):
+            plot_organic(GameOfLife((6, 6), seed=0), cmap=5)
+
+    def test_vmin_negative_error(self):
+        with pytest.raises(ValueError, match="vmin"):
+            plot_organic(GameOfLife((6, 6), seed=0), cmap="viridis", vmin=-1)
+
+    def test_vmin_must_be_less_than_vmax(self):
+        with pytest.raises(ValueError, match="vmin"):
+            plot_organic(
+                GameOfLife((6, 6), seed=0), cmap="viridis", vmin=2, vmax=1
+            )
+
+    def test_colorbar_type_error(self):
+        with pytest.raises(TypeError, match="colorbar"):
+            plot_organic(GameOfLife((6, 6), seed=0), colorbar=1)
+
+
+# ----------------------------------------------------------------------
 # plt.show() is never called
 # ----------------------------------------------------------------------
 def test_viz_functions_never_call_plt_show(tmp_path):
@@ -387,6 +659,7 @@ def test_viz_functions_never_call_plt_show(tmp_path):
     try:
         sim = SIRGrid((10, 10), beta=0.3, gamma=0.1, seed=0)
         plot_state(sim)
+        plot_organic(sim)
         sim.step(3)
         plot_history(history_to_frame(sim))
         plot_elementary(ElementaryCA(11, steps=3))

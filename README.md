@@ -83,6 +83,11 @@ plt.show()                        # cellsim never calls plt.show() itself
   (`scipy.optimize.least_squares`).
 - **Visualization**: grid snapshots, metric time series, space-time diagrams,
   animations and GIF export with `matplotlib`.
+- **Organic smoothing**: `plot_organic` turns the cell grid into a metaball
+  field and draws it with marching-squares contours, so touching cells merge
+  into smooth, microscope-like shapes instead of squares. It can also colour
+  the shapes by a per-cell age grid (for example, when each cell appeared) or
+  by the local cell density, using any matplotlib colormap.
 - **Strict validation**: every public function checks its arguments and
   raises `TypeError` or `ValueError` with a message that names the parameter.
 - **Vectorized numpy** neighbour counting; type hints on all public
@@ -231,6 +236,91 @@ save_gif(anim, "glider.gif")
 Keep a reference to the object returned by `animate`; otherwise matplotlib may
 discard it before it is shown or saved.
 
+### Organic smoothing (metaballs / marching squares)
+
+`plot_organic` replaces the pixel grid with continuous contours. Every
+selected cell is treated as a soft metaball; the grid is blurred with a
+Gaussian kernel and the iso-contour of the resulting field is drawn with
+marching squares. Cells that touch or are close to each other merge into
+smooth, biological-looking shapes. Lower `level` values make the blobs larger
+and merge cells that are farther apart; larger `sigma` values soften and
+enlarge the shapes.
+
+```python
+import matplotlib.pyplot as plt
+
+from cellsim import GameOfLife, SIRGrid, metaball_field, plot_organic
+
+# Game of Life: alive cells become dark, merged blobs.
+life = GameOfLife((40, 40), density=0.25, seed=7)
+life.step(20)
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4.5))
+plot_organic(life, ax=left, sigma=1.0, level=0.7)
+
+# SIRGrid: infected cells are drawn in the infected-orange palette colour.
+sir = SIRGrid((40, 40), beta=0.35, gamma=0.08, initial_infected=0.02, seed=4)
+sir.step(30)
+plot_organic(sir, ax=right, sigma=1.0, level=0.7)
+fig.savefig("organic.png")
+
+# The underlying scalar field is available for custom rendering.
+field = metaball_field(life.state, sigma=1.0)
+print(field.shape, round(float(field.max()), 3))
+```
+
+By default `plot_organic` draws value `1` for `GameOfLife` (alive) and
+`SIRGrid` (infected) and every non-zero cell for other models. Pass `value=`
+to choose another state, for example `value=2` for recovered cells in `SIRGrid`
+or `value=[1, 2]` for both agent types in `Schelling`.
+
+#### Colour gradients by age or density
+
+Pass `age=` with a 2D array of non-negative per-cell values (for example, how
+many steps each cell has been alive) and a matplotlib colormap. The values are
+smoothed over the metaballs, so the colour changes gradually inside each
+shape. `vmin` and `vmax` fix the colour range, and `colorbar=False` suppresses
+the colour bar when drawing animation frames.
+
+```python
+import numpy as np
+
+life = GameOfLife((40, 40), density=0.25, seed=7)
+birth = np.full(life.shape, -1, dtype=int)
+birth[life.state == 1] = 0
+for step in range(1, 41):
+    previous = life.state
+    life.step()
+    current = life.state
+    birth[(previous == 0) & (current == 1)] = step
+    birth[current == 0] = -1
+ages = np.where(birth >= 0, 40 - birth, 0)
+
+fig, ax = plt.subplots(figsize=(6, 6))
+plot_organic(life, ax=ax, age=ages, cmap="plasma", vmin=0, vmax=40)
+fig.savefig("organic_age.png")
+```
+
+Passing `cmap=` without `age=` colours the blobs by their local cell density
+instead, which gives a soft gradient even for a static grid. The solid fill
+remains the default, so existing code is unchanged.
+
+A complete runnable demo is in `examples/organic_demo.py`. It opens three
+windows and also saves them next to the script: a pixel-grid versus organic
+comparison for Game of Life and SIR (including age-coloured versions), a
+gallery of six colormaps, and an animated GIF with a solid fill beside an
+age-coloured gradient:
+
+```bash
+python examples/organic_demo.py
+```
+
+On a headless machine use `--no-show` to save the files without opening
+windows:
+
+```bash
+python examples/organic_demo.py --no-show
+```
+
 ## Project structure
 
 ```
@@ -256,6 +346,7 @@ cellsim_project/
             calibration.py   sir_ode, fit_sir
         viz/
             plots.py         plot_state, plot_history, plot_elementary
+            organic.py       metaball_field, plot_organic
             animate.py       animate, save_gif
     tests/
         conftest.py
@@ -265,6 +356,7 @@ cellsim_project/
         test_viz.py
     examples/
         demo.ipynb           real-data example
+        organic_demo.py      runnable organic-smoothing demo
         data/                real epidemic data (CSV)
     docs/
         prompts.md           prompts and agent interaction history
