@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cellsim"
+version = "0.1.0"
+description = "Cellular automata and simulation toolkit for data analysis"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy", "scipy", "pandas", "matplotlib"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["cellsim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "cellsim"]
+addopts = "--doctest-modules"
+pythonpath = ["."]
