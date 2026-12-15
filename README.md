@@ -1,8 +1,8 @@
 **Предмет:** Спеціальні мови програмування
 
-**Тема роботи:** [Клітинні автомати]
+**Тема роботи:** Клітинні автомати
 
-**Учасники команди:** [Берла Ярослава, Прокопало Марія]
+**Учасники команди:** Берла Ярослава, Прокопало Марія
 
 ---
 
@@ -236,6 +236,12 @@ save_gif(anim, "glider.gif")
 Keep a reference to the object returned by `animate`; otherwise matplotlib may
 discard it before it is shown or saved.
 
+### Example outputs
+
+| Game of Life | SIR |
+| --- | --- |
+| ![Game of Life animation](examples/life_demo.gif) | ![SIR animation](examples/sir.gif) |
+
 ### Organic smoothing (metaballs / marching squares)
 
 `plot_organic` replaces the pixel grid with continuous contours. Every
@@ -320,6 +326,21 @@ windows:
 ```bash
 python examples/organic_demo.py --no-show
 ```
+
+The demo produces these images:
+
+![Pixel grid, solid organic fill and age-coloured gradient](examples/organic_comparison.png)
+
+*Game of Life and SIR: pixel grid, solid organic fill and an age-coloured
+gradient. Newly appeared cells are dark and long-lived cells are bright.*
+
+![The same age field drawn with six colormaps](examples/organic_colormaps.png)
+
+*The same cell ages drawn with six matplotlib colormaps.*
+
+![Solid organic fill beside an age-coloured gradient](examples/organic_animation.gif)
+
+*Animation: solid organic fill beside the age-coloured gradient.*
 
 ## Project structure
 
