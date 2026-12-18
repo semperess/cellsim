@@ -310,11 +310,11 @@ Passing `cmap=` without `age=` colours the blobs by their local cell density
 instead, which gives a soft gradient even for a static grid. The solid fill
 remains the default, so existing code is unchanged.
 
-A complete runnable demo is in `examples/organic_demo.py`. It opens three
+A complete runnable demo is in `examples/organic_demo.py`. It opens four
 windows and also saves them next to the script: a pixel-grid versus organic
 comparison for Game of Life and SIR (including age-coloured versions), a
-gallery of six colormaps, and an animated GIF with a solid fill beside an
-age-coloured gradient:
+gallery of six colormaps, and two animated GIFs (Game of Life and SIRGrid)
+with a solid fill beside an age-coloured gradient:
 
 ```bash
 python examples/organic_demo.py
@@ -340,7 +340,12 @@ gradient. Newly appeared cells are dark and long-lived cells are bright.*
 
 ![Solid organic fill beside an age-coloured gradient](examples/organic_animation.gif)
 
-*Animation: solid organic fill beside the age-coloured gradient.*
+*Game of Life animation: solid organic fill beside the age-coloured gradient.*
+
+![SIR infected cells beside an infection-age gradient](examples/organic_sir_animation.gif)
+
+*SIRGrid animation: infected cells with a solid fill beside the
+infection-age gradient.*
 
 ## Project structure
 

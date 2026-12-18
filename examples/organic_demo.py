@@ -4,14 +4,16 @@ Run the script from the project root::
 
     python examples/organic_demo.py
 
-By default the demo opens three windows and also saves them next to the
+By default the demo opens four windows and also saves them next to the
 script:
 
 * ``organic_comparison.png`` - pixel grid, solid organic fill and an
   age-coloured gradient for Game of Life and SIR;
 * ``organic_colormaps.png`` - the same age field drawn with six colormaps;
 * ``organic_animation.gif`` - Game of Life animated with a solid fill and an
-  age-coloured fill side by side.
+  age-coloured fill side by side;
+* ``organic_sir_animation.gif`` - SIRGrid infected cells animated with a solid
+  fill and an infection-age gradient side by side.
 
 Use ``--no-show`` to save the files without opening any windows, which is
 useful on a headless machine.
@@ -20,6 +22,7 @@ useful on a headless machine.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib
@@ -40,7 +43,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from cellsim import GameOfLife, SIRGrid, plot_organic, plot_state  # noqa: E402
+from cellsim import (  # noqa: E402
+    GameOfLife,
+    SIRGrid,
+    Simulation,
+    plot_organic,
+    plot_state,
+)
 
 OUTPUT_DIR = Path(__file__).resolve().parent
 CMAPS = ("plasma", "turbo", "viridis", "magma", "cividis", "spring")
@@ -115,6 +124,58 @@ def life_frames(
             age = np.where(birth >= 0, step - birth, 0).astype(float)
             frames.append((current, age))
     return frames
+
+
+def sir_frames(
+    shape: tuple[int, int],
+    beta: float,
+    gamma: float,
+    initial_infected: float,
+    seed: int,
+    warmup: int,
+    steps: int,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return ``(state, age)`` pairs for an SIR animation after a warm-up."""
+    sim = SIRGrid(shape, beta, gamma, initial_infected, seed)
+    infection_time = np.full(shape, -1, dtype=int)
+    infection_time[sim.state == 1] = 0
+    frames: list[tuple[np.ndarray, np.ndarray]] = []
+    if warmup == 0:
+        frames.append((sim.state, np.zeros(shape)))
+    for step in range(1, warmup + steps + 1):
+        previous = sim.state
+        sim.step()
+        current = sim.state
+        infection_time[(previous != 1) & (current == 1)] = step
+        if step >= warmup:
+            age = np.where(
+                (current == 1) & (infection_time >= 0),
+                step - infection_time,
+                0,
+            ).astype(float)
+            frames.append((current, age))
+    return frames
+
+
+def life_snapshot(state: np.ndarray, step: int) -> GameOfLife:
+    """Return a Game of Life object showing a stored state."""
+    return GameOfLife(state.shape, initial_state=state)
+
+
+def sir_snapshot(state: np.ndarray, step: int) -> SIRGrid:
+    """Return an SIRGrid object showing a stored state."""
+    sim = SIRGrid(
+        state.shape,
+        beta=0.0,
+        gamma=1.0,
+        initial_infected=0.0,
+        seed=0,
+    )
+    # SIRGrid has no public ``initial_state`` argument, so set the stored
+    # state directly for this plotting-only snapshot.
+    sim._state = state.copy()
+    sim._step_count = step
+    return sim
 
 
 def draw_comparison(path: Path) -> plt.Figure:
@@ -213,22 +274,27 @@ def make_animation(
     frames: list[tuple[np.ndarray, np.ndarray]],
     path: Path,
     start_step: int,
+    snapshot_factory: Callable[[np.ndarray, int], Simulation],
+    title: str,
     cmap: str = "plasma",
+    age_label: str = "age (steps)",
 ) -> tuple[plt.Figure, FuncAnimation]:
     """Create, save and return a two-panel organic animation."""
     fig, (ax_solid, ax_age) = plt.subplots(
         1, 2, figsize=(10, 5), constrained_layout=True
     )
+    fig.suptitle(f"{title} - organic smoothing", fontsize=14)
     max_age = max(float(age.max()) for _, age in frames) or 1.0
 
     def update(frame: int) -> None:
         """Redraw both panels for one stored state."""
         state, age = frames[frame]
-        snapshot = GameOfLife(state.shape, initial_state=state)
+        step = start_step + frame
+        snapshot = snapshot_factory(state, step)
         ax_solid.clear()
         ax_age.clear()
         plot_organic(snapshot, ax=ax_solid, sigma=1.0, level=0.7)
-        ax_solid.set_title(f"solid fill, step {start_step + frame}")
+        ax_solid.set_title(f"solid fill, step {step}")
         plot_organic(
             snapshot,
             ax=ax_age,
@@ -240,7 +306,7 @@ def make_animation(
             vmax=max_age,
             colorbar=False,
         )
-        ax_age.set_title(f"coloured by age, step {start_step + frame}")
+        ax_age.set_title(f"coloured by age, step {step}")
 
     animation = FuncAnimation(
         fig,
@@ -251,7 +317,7 @@ def make_animation(
         repeat=True,
     )
     mappable = ScalarMappable(norm=Normalize(vmin=0, vmax=max_age), cmap=cmap)
-    fig.colorbar(mappable, ax=ax_age, label="age (steps)")
+    fig.colorbar(mappable, ax=ax_age, label=age_label)
     animation.save(str(path), writer=PillowWriter(fps=1000 / 120))
     return fig, animation
 
@@ -260,23 +326,61 @@ def main() -> None:
     """Generate and show the demonstration figures."""
     comparison = OUTPUT_DIR / "organic_comparison.png"
     colormaps = OUTPUT_DIR / "organic_colormaps.png"
-    animation_path = OUTPUT_DIR / "organic_animation.gif"
+    life_animation_path = OUTPUT_DIR / "organic_animation.gif"
+    sir_animation_path = OUTPUT_DIR / "organic_sir_animation.gif"
 
     figures = [draw_comparison(comparison), draw_colormaps(colormaps)]
-    frames = life_frames((40, 40), density=0.25, seed=7, warmup=20, steps=30)
-    figure, animation = make_animation(frames, animation_path, start_step=20)
-    figures.append(figure)
 
-    for path in (comparison, colormaps, animation_path):
+    life_data = life_frames(
+        (40, 40), density=0.25, seed=7, warmup=20, steps=30
+    )
+    life_figure, life_animation = make_animation(
+        life_data,
+        life_animation_path,
+        start_step=20,
+        snapshot_factory=life_snapshot,
+        title="Game of Life",
+        cmap="plasma",
+        age_label="cell age (steps)",
+    )
+    figures.append(life_figure)
+
+    sir_data = sir_frames(
+        (40, 40),
+        beta=0.35,
+        gamma=0.08,
+        initial_infected=0.02,
+        seed=4,
+        warmup=0,
+        steps=30,
+    )
+    sir_figure, sir_animation = make_animation(
+        sir_data,
+        sir_animation_path,
+        start_step=0,
+        snapshot_factory=sir_snapshot,
+        title="SIRGrid infected cells",
+        cmap="turbo",
+        age_label="infection age (steps)",
+    )
+    figures.append(sir_figure)
+
+    for path in (
+        comparison,
+        colormaps,
+        life_animation_path,
+        sir_animation_path,
+    ):
         print(f"wrote {path}")
 
-    # ``animation`` must stay alive until plt.show() returns, otherwise the
-    # window stops playing and the animation is garbage-collected.
+    # The animation objects must stay alive until plt.show() returns,
+    # otherwise the windows stop playing and the animations are
+    # garbage-collected.
     if _NO_SHOW:
         plt.close("all")
     else:
         plt.show()
-    del animation, figures
+    del life_animation, sir_animation, figures
 
 
 if __name__ == "__main__":

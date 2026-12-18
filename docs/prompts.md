@@ -141,3 +141,8 @@ birth times for Game of Life and infection times for SIR in the demo, show
 them with several colormaps and animate a solid-versus-age comparison. Add a
 `--no-show` option for headless runs and update the README and tests. Do not
 change the models or the existing plotting functions.
+Stage 8 follow-up 2: SIR animation
+Add an animated SIRGrid panel to `examples/organic_demo.py` alongside the
+existing Game of Life animation: solid infected cells next to an
+infection-age gradient, saved as `examples/organic_sir_animation.gif`.
+Update the demo docstring and README accordingly.
